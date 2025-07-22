@@ -9795,7 +9795,7 @@ bool Item_args::excl_dep_on_grouping_fields(st_select_lex *sel)
     if (args[i]->type() == Item::FUNC_ITEM &&
         ((Item_func *)args[i])->functype() == Item_func::UDF_FUNC)
       return false;
-    if (args[i]->const_item())
+    if (!args[i]->used_tables() && args[i]->const_item())
       continue;
     if (!args[i]->excl_dep_on_grouping_fields(sel))
       return false;
