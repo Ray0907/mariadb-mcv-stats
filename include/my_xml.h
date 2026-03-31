@@ -52,6 +52,7 @@ typedef struct xml_stack_st
   int flags;
   enum my_xml_node_type current_node_type;
   char errstr[128];
+  int in_processing_instruction;
 
   struct {
     char static_buffer[128];

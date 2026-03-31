@@ -32,7 +32,8 @@
 #define MY_XML_TEXT	'T'
 #define MY_XML_QUESTION	'?'
 #define MY_XML_EXCLAM   '!'
-#define MY_XML_CDATA    'D'
+#define MY_XML_CDATA    'A'
+#define MY_XML_DTD      'D'
 
 typedef struct xml_attr_st
 {
@@ -97,6 +98,7 @@ static const char *lex2str(int lex)
     case MY_XML_TEXT:     return "TEXT";
     case MY_XML_QUESTION: return "'?'";
     case MY_XML_EXCLAM:   return "'!'";
+    case MY_XML_DTD:      return "DTD";
   }
   return "unknown token";
 }
@@ -159,7 +161,56 @@ static int my_xml_scan(MY_XML_PARSER *p,MY_XML_ATTR *a)
     }
     lex= MY_XML_CDATA;
   }
-  else if (strchr("?=/<>!",p->cur[0]))
+  else if (!my_xml_parser_prefix_cmp(p, C_STRING_WITH_LEN("<!DOCTYPE")))
+  {
+    /* skip <!DOCTYPE part. TODO: add parser for the DTD */
+    int in_quote= 0;
+    int level= 1;
+
+    p->cur+= 9;
+    lex= MY_XML_UNKNOWN;
+    for (; p->cur < p->end; p->cur++)
+    {
+      if (p->cur[0] == '"' || p->cur[0] == '\'')
+      {
+        if (!in_quote)
+          in_quote= p->cur[0];
+        else
+        {
+          if (p->cur[0] == in_quote)
+            in_quote= 0;
+        }
+      }
+
+      if (in_quote)
+        continue;
+
+      switch (p->cur[0])
+      {
+        case MY_XML_LT:
+        {
+          level++;
+          break;
+        }
+        case MY_XML_GT:
+        {
+          level--;
+          if (level == 0)
+          {
+            lex= MY_XML_DTD;
+            p->cur++;
+            goto dtd_end;
+          }
+        }
+        default:;
+      };
+    }
+
+dtd_end:
+    a->end= p->cur;
+  }
+
+  else if (strchr("?=/<>",p->cur[0]))
   {
     p->cur++;
     a->end=p->cur;
@@ -340,12 +391,12 @@ int my_xml_parse(MY_XML_PARSER *p,const char *str, size_t len)
     if (p->cur[0] == '<')
     {
       int lex;
-      int question=0;
-      int exclam=0;
+      p->in_processing_instruction= 0;
       
       lex=my_xml_scan(p,&a);
       
-      if (MY_XML_COMMENT == lex)
+      if (MY_XML_COMMENT == lex ||
+          MY_XML_DTD == lex)
         continue;
       
       if (lex == MY_XML_CDATA)
@@ -371,15 +422,10 @@ int my_xml_parse(MY_XML_PARSER *p,const char *str, size_t len)
         goto gt;
       }
       
-      if (MY_XML_EXCLAM == lex)
+      if (MY_XML_QUESTION == lex)
       {
         lex=my_xml_scan(p,&a);
-        exclam=1;
-      }
-      else if (MY_XML_QUESTION == lex)
-      {
-        lex=my_xml_scan(p,&a);
-        question=1;
+        p->in_processing_instruction= 1;
       }
       
       if (MY_XML_IDENT == lex)
@@ -395,8 +441,7 @@ int my_xml_parse(MY_XML_PARSER *p,const char *str, size_t len)
         return MY_XML_ERROR;
       }
       
-      while ((MY_XML_IDENT == (lex=my_xml_scan(p,&a))) ||
-             ((MY_XML_STRING == lex && exclam)))
+      while (MY_XML_IDENT == (lex=my_xml_scan(p,&a)))
       {
         MY_XML_ATTR b;
         if (MY_XML_EQ == (lex=my_xml_scan(p,&b)))
@@ -424,28 +469,25 @@ int my_xml_parse(MY_XML_PARSER *p,const char *str, size_t len)
               (MY_XML_OK != my_xml_leave(p,a.beg,(size_t) (a.end-a.beg))))
            return MY_XML_ERROR;
         }
-        else if ((MY_XML_STRING == lex) && exclam)
-        {
-          /*
-            We are in <!DOCTYPE>, e.g.
-            <!DOCTYPE name SYSTEM "SystemLiteral">
-            <!DOCTYPE name PUBLIC "PublidLiteral" "SystemLiteral">
-            Just skip "SystemLiteral" and "PublicidLiteral"
-          */
-        }
         else
           break;
       }
       
       if (lex == MY_XML_SLASH)
       {
+        if (p->in_processing_instruction)
+        {
+          snprintf(p->errstr,sizeof(p->errstr),
+              "%s unexpected ('?' wanted)",lex2str(lex));
+          return MY_XML_ERROR;
+        }
         if (MY_XML_OK != my_xml_leave(p,NULL,0))
           return MY_XML_ERROR;
         lex=my_xml_scan(p,&a);
       }
       
 gt:
-      if (question)
+      if (p->in_processing_instruction)
       {
         if (lex != MY_XML_QUESTION)
         {
@@ -455,12 +497,6 @@ gt:
         if (MY_XML_OK != my_xml_leave(p,NULL,0))
           return MY_XML_ERROR;
         lex=my_xml_scan(p,&a);
-      }
-      
-      if (exclam)
-      {
-        if (MY_XML_OK != my_xml_leave(p,NULL,0))
-          return MY_XML_ERROR;
       }
       
       if (lex != MY_XML_GT)
