@@ -1459,6 +1459,23 @@ err_exit:
     }
   }
 
+  DBUG_EXECUTE_IF("create_dummy_sys_tables",
+                  {
+                    error= que_eval_sql(
+                      nullptr, "PROCEDURE CREATE_DUMMY_1() IS\n"
+                      "BEGIN\n"
+                      "CREATE TABLE\n"
+                      "SYS_TABLESPACES(TABLE_ID BIGINT, POS INT);\n"
+                      "CREATE UNIQUE CLUSTERED INDEX CLUST_IND"
+                      " ON SYS_TABLESPACES(TABLE_ID, POS);\n"
+                      "END;\n", trx);
+                    if (error)
+                    {
+                      tablename = "DUMMY";
+                      goto err_exit;
+                    }
+                  });
+
   trx->commit();
   row_mysql_unlock_data_dictionary(trx);
   trx->clear_and_free();

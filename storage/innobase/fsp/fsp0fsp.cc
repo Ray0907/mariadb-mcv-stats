@@ -45,6 +45,8 @@ Created 11/29/1995 Heikki Tuuri
 #include <unordered_map>
 #include <unordered_set>
 #include "trx0undo.h"
+#include <functional>
+#include "lock0lock.h"
 
 /** Returns the first extent descriptor for a segment.
 We think of the extent lists of the segment catenated in the order
@@ -5690,12 +5692,20 @@ dberr_t IndexDefragmenter::defragment(SpaceDefragmenter *space_defrag) noexcept
   return err;
 }
 
-/** check whether any user table exist in system tablespace
-@retval DB_SUCCESS_LOCKED_REC if user table exist
-@retval DB_SUCCESS if no user table exist
-@retval DB_CORRUPTION if any error encountered */
-static dberr_t user_tables_exists() noexcept
+/** Callback function for scanning system tablespace tables
+@param table_id   the table ID
+@param table_name the table name
+@param name_len   length of table name */
+using sys_callback_t = std::function<bool(table_id_t table_id,
+                                          const byte* table_name,
+                                          ulint name_len)>;
+
+/** Scan tables in system tablespace (SPACE=0) and invoke callback
+@param callback  function to call for each non-system table found
+@return DB_SUCCESS, DB_CORRUPTION, or error code */
+static dberr_t scan_system_tablespace_tables(sys_callback_t callback) noexcept
 {
+  ut_ad(callback);
   mtr_t mtr{nullptr};
   btr_pcur_t pcur;
   dberr_t err= DB_SUCCESS;
@@ -5706,6 +5716,7 @@ static dberr_t user_tables_exists() noexcept
   {
     const byte *field= nullptr;
     ulint len= 0;
+    table_id_t table_id= 0;
     if (rec_get_deleted_flag(rec, 0))
     {
 corrupt:
@@ -5713,27 +5724,28 @@ corrupt:
       err= DB_CORRUPTION;
       goto func_exit;
     }
+
     field= rec_get_nth_field_old(rec, DICT_FLD__SYS_TABLES__SPACE, &len);
     if (len != 4)
       goto corrupt;
     if (mach_read_from_4(field) != 0)
       continue;
+
     field= rec_get_nth_field_old(rec, DICT_FLD__SYS_TABLES__ID, &len);
     if (len != 8)
       goto corrupt;
-    if (!dict_sys.is_sys_table(mach_read_from_8(field)))
+
+    table_id= mach_read_from_8(field);
+    if (dict_sys.is_sys_table(table_id))
+      continue;
+
+    field= rec_get_nth_field_old(rec, DICT_FLD__SYS_TABLES__NAME, &len);
+    if (len == UNIV_SQL_NULL || len == 0)
+      goto corrupt;
+    if (!callback(table_id, field, len))
     {
-      const byte *name_field = rec_get_nth_field_old(
-        rec, DICT_FLD__SYS_TABLES__NAME, &len);
-      if (len != UNIV_SQL_NULL && len > 0)
-      {
-        sql_print_information(
-          "InnoDB: Found unexpected table in system tablespace: %.*s",
-          (int)len, (const char *)name_field);
-      }
-      err= DB_SUCCESS_LOCKED_REC;
       btr_pcur_close(&pcur);
-      goto func_exit;
+      break;
     }
   }
 func_exit:
@@ -5741,10 +5753,75 @@ func_exit:
   return err;
 }
 
+/** Identify the legacy tables in the system tablespace
+and delete the table id from innodb system tables. A table is
+considered a legacy/unknown table if the table name does
+not contain '/' (indicating it's not a proper database/table name).
+@retval DB_SUCCESS_LOCKED_REC if legacy table exists
+@return error code or DB_SUCCESS */
+static dberr_t drop_all_orphaned_tables()
+{
+  std::vector<table_id_t> orphaned_tbl;
+  /* Filter out the legacy tables */
+  dberr_t err= scan_system_tablespace_tables(
+    [&orphaned_tbl](table_id_t table_id, const byte* name, ulint len) -> bool
+    {
+      if (!memchr(name, '/', len))
+      {
+        sql_print_information("InnoDB: Found the unknown table %.*s",
+                              int(len), name);
+        orphaned_tbl.emplace_back(table_id);
+      }
+      return true;
+    });
+    if (err || orphaned_tbl.empty())
+      return err;
+
+    sql_print_information("InnoDB: Dropping the unknown tables");
+    trx_t *trx= trx_create();
+    trx_start_for_ddl(trx);
+    err= lock_sys_tables(trx);
+    if (err)
+      goto err_exit;
+    dict_sys.lock(SRW_LOCK_CALL);
+
+    for (table_id_t table_id : orphaned_tbl)
+    {
+      err= dict_drop_table_metadata(table_id, trx);
+      if (err)
+        break;
+    }
+
+    dict_sys.unlock();
+
+    if (err == DB_SUCCESS)
+    {
+      trx->commit();
+      err= DB_SUCCESS_LOCKED_REC;
+    }
+    else
+err_exit:
+      trx->rollback();
+    trx->clear_and_free();
+    return err;
+}
+
 dberr_t fil_space_t::defragment() noexcept
 {
   ut_ad(this == fil_system.sys_space);
-  dberr_t err= user_tables_exists();
+  dberr_t err= DB_SUCCESS;
+  /* Check whether any user table exists in system tablespace */
+  if (dberr_t result= scan_system_tablespace_tables(
+    [&err](table_id_t, const byte* name, ulint len) -> bool
+  {
+    sql_print_information(
+      "InnoDB: Found unexpected table in system tablespace: %.*s",
+      (int)len, (const char*)name);
+    err= DB_SUCCESS_LOCKED_REC;
+    return false;
+  }))
+  return result;
+
   if (err == DB_SUCCESS_LOCKED_REC)
   {
     sql_print_information(
@@ -5781,7 +5858,12 @@ void fsp_system_tablespace_truncate(bool shutdown)
 
   if (!shutdown)
   {
-    err= space->defragment();
+    err= drop_all_orphaned_tables();
+    if (err == DB_SUCCESS_LOCKED_REC)
+      err= DB_SUCCESS;
+    else if (err == DB_SUCCESS)
+      err= space->defragment();
+
     if (err)
     {
       srv_sys_space.set_shrink_fail();
