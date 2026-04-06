@@ -13073,16 +13073,14 @@ copy_data_between_tables(THD *thd, TABLE *from, TABLE *to,
     for new fields added to the table (i.e those which should get new default
     values). Now that the data copy is done, the to->default_field list needs
     to be restored to include all fields that have default values to fill.
-
-    First, if to->default_field is NULL, it means it was nullified to prevent
-    trying to update any default values during the copy process because there
-    were no new fields added with default values to fill in. The list needs to
-    be restored to the original location so future records in this session can
-    get default values.
-
-    Then, because to->default_field was reset and now only considers new
-    fields, it is missing fields that have ON UPDATE clauses (i.e. TIMESTAMP
-    and DATETIME). So add those back in.
+    Either:
+      1) to->default_field is NULL, in which case either dfield_ptr is also
+         NULL or the pre-alter table has fields with default values and the
+         alter doesn't add any new fields with default values. In either case,
+         simply restore the original default_field list.
+      2) Otherwise, to->default_field has been modified in-place and needs to
+         be manually restored. I.e., it is missing fields that have ON UPDATE
+         clauses (i.e. TIMESTAMP and DATETIME). So add those back in.
 
     Notes:
      * The code is similar to the dfield_ptr modification earlier in the
@@ -13091,19 +13089,15 @@ copy_data_between_tables(THD *thd, TABLE *from, TABLE *to,
        data, which requires the table's default_fields to be set up
   */
   if (!to->default_field)
+  {
     to->default_field= dfield_ptr;
-#ifndef DBUG_OFF
+  }
   else
   {
     /*
-      If to->default_field exists, dfield_ptr should point to the NULL list
-      terminator in the default_field list.
+      to->default_list was modified in-place, so we need to check to manually
+      add back missing fields.
     */
-    DBUG_ASSERT(dfield_ptr && !*dfield_ptr);
-  }
-#endif
-  if (dfield_ptr)
-  {
     it.rewind();
     for (Field **ptr= to->field; *ptr; ptr++)
     {
@@ -13111,10 +13105,10 @@ copy_data_between_tables(THD *thd, TABLE *from, TABLE *to,
       if (def->field && def->field->has_update_default_function())
         *(dfield_ptr++)= *ptr;
     }
-    if (dfield_ptr == to->default_field)
-      to->default_field= NULL; // No default fields
-    else
-      *dfield_ptr= NULL; // Mark end of default field pointers
+    /*
+      Mark end of list
+    */
+    *dfield_ptr= NULL;
   }
 
 #ifdef HAVE_REPLICATION

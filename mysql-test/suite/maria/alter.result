@@ -63,7 +63,7 @@ DELETE FROM t2 ORDER BY c LIMIT 1;
 INSERT IGNORE INTO t2 SELECT * FROM t2;
 OPTIMIZE TABLE t2;
 Table	Op	Msg_type	Msg_text
-test.t2	optimize	status	OK
+test.t2	optimize	status	Table is already up to date
 SELECT count(a),sum(a) FROM t2;
 count(a)	sum(a)
 0	NULL
@@ -73,7 +73,6 @@ SELECT count(a),sum(a) FROM t2;
 count(a)	sum(a)
 0	NULL
 ALTER TABLE t2 CHANGE IF EXISTS d c INT;
-ERROR 22007: Truncated incorrect datetime value: '4'
 SELECT count(a),sum(a) FROM t2;
 count(a)	sum(a)
 0	NULL
