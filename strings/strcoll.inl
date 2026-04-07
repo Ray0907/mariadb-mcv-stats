@@ -226,8 +226,8 @@ MY_FUNCTION_NAME(strnncoll)(CHARSET_INFO *cs __attribute__((unused)),
                             const uchar *b, size_t b_length,
                             my_bool b_is_prefix)
 {
-  const uchar *a_end= a + a_length;
-  const uchar *b_end= b + b_length;
+  const uchar *a_end= a ? a + a_length : NULL;
+  const uchar *b_end= b ? b + b_length : NULL;
   for ( ; ; )
   {
     int a_weight, b_weight, res;
