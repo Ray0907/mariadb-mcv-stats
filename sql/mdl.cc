@@ -114,6 +114,7 @@ PSI_stage_info MDL_key::m_namespace_to_wait_state_name[NAMESPACE_END]=
 
 static const LEX_STRING lock_types[]=
 {
+  {},
   { C_STRING_WITH_LEN("MDL_INTENTION_EXCLUSIVE") },
   { C_STRING_WITH_LEN("MDL_SHARED") },
   { C_STRING_WITH_LEN("MDL_SHARED_HIGH_PRIO") },
@@ -129,6 +130,7 @@ static const LEX_STRING lock_types[]=
 
 static const LEX_STRING backup_lock_types[]=
 {
+  {},
   { C_STRING_WITH_LEN("MDL_BACKUP_START") },
   { C_STRING_WITH_LEN("MDL_BACKUP_FLUSH") },
   { C_STRING_WITH_LEN("MDL_BACKUP_WAIT_FLUSH") },
@@ -2154,6 +2156,7 @@ void MDL_lock::reschedule_waiters()
 const MDL_lock::bitmap_t
 MDL_lock::MDL_scoped_lock::m_granted_incompatible[MDL_TYPE_END]=
 {
+  0,
   MDL_BIT(MDL_EXCLUSIVE) | MDL_BIT(MDL_SHARED),
   MDL_BIT(MDL_EXCLUSIVE) | MDL_BIT(MDL_INTENTION_EXCLUSIVE),
   0, 0, 0, 0, 0, 0, 0,
@@ -2163,6 +2166,7 @@ MDL_lock::MDL_scoped_lock::m_granted_incompatible[MDL_TYPE_END]=
 const MDL_lock::bitmap_t
 MDL_lock::MDL_scoped_lock::m_waiting_incompatible[MDL_TYPE_END]=
 {
+  0,
   MDL_BIT(MDL_EXCLUSIVE) | MDL_BIT(MDL_SHARED),
   MDL_BIT(MDL_EXCLUSIVE), 0, 0, 0, 0, 0, 0, 0, 0
 };
@@ -2228,6 +2232,7 @@ const MDL_lock::bitmap_t
 MDL_lock::MDL_object_lock::m_granted_incompatible[MDL_TYPE_END]=
 {
   0,
+  0,
   MDL_BIT(MDL_EXCLUSIVE),
   MDL_BIT(MDL_EXCLUSIVE),
   MDL_BIT(MDL_EXCLUSIVE) | MDL_BIT(MDL_SHARED_NO_READ_WRITE),
@@ -2255,6 +2260,7 @@ MDL_lock::MDL_object_lock::m_granted_incompatible[MDL_TYPE_END]=
 const MDL_lock::bitmap_t
 MDL_lock::MDL_object_lock::m_waiting_incompatible[MDL_TYPE_END]=
 {
+  0,
   0,
   MDL_BIT(MDL_EXCLUSIVE),
   0,
@@ -2330,6 +2336,7 @@ MDL_lock::MDL_object_lock::m_waiting_incompatible[MDL_TYPE_END]=
 const MDL_lock::bitmap_t
 MDL_lock::MDL_backup_lock::m_granted_incompatible[MDL_BACKUP_END]=
 {
+  0,
   /* MDL_BACKUP_START */
   MDL_BIT(MDL_BACKUP_START) | MDL_BIT(MDL_BACKUP_FLUSH) | MDL_BIT(MDL_BACKUP_WAIT_FLUSH) | MDL_BIT(MDL_BACKUP_WAIT_DDL) | MDL_BIT(MDL_BACKUP_WAIT_COMMIT) | MDL_BIT(MDL_BACKUP_BLOCK_DDL),
   MDL_BIT(MDL_BACKUP_START),
@@ -2357,6 +2364,7 @@ MDL_lock::MDL_backup_lock::m_granted_incompatible[MDL_BACKUP_END]=
 const MDL_lock::bitmap_t
 MDL_lock::MDL_backup_lock::m_waiting_incompatible[MDL_BACKUP_END]=
 {
+  0,
   /* MDL_BACKUP_START */
   MDL_BIT(MDL_BACKUP_FLUSH) | MDL_BIT(MDL_BACKUP_WAIT_FLUSH) | MDL_BIT(MDL_BACKUP_WAIT_DDL) | MDL_BIT(MDL_BACKUP_WAIT_COMMIT) | MDL_BIT(MDL_BACKUP_BLOCK_DDL),
   0,
