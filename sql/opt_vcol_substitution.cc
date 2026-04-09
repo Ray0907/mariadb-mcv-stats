@@ -449,13 +449,18 @@ void subst_vcol_if_compatible(Vcol_subst_context *ctx,
   THD *thd= ctx->thd;
 
   const char *fail_cause= NULL;
-  if (vcol_expr->type_handler_for_comparison() !=
-      vcol_field->type_handler_for_comparison() ||
-      (vcol_expr->maybe_null() && !vcol_field->maybe_null()))
-    fail_cause="type mismatch";
+  if (!vcol_field->type_handler()->is_supertype(
+        vcol_field->type_std_attributes(), NULL,
+        vcol_expr->type_handler(),
+        *(Type_std_attributes *) vcol_expr,
+        ((Type_all_attributes *) vcol_expr)->type_extra_attributes()))
+    fail_cause="potential truncation";
+  else if (vcol_expr->maybe_null() && !vcol_field->maybe_null())
+    fail_cause="nullability mismatch";
   else
   {
     CHARSET_INFO *cs= cond ? cond->compare_collation() : NULL;
+    /* TODO: still need to check collation? */
     if (vcol_expr->collation.collation != vcol_field->charset() &&
         cs != vcol_field->charset())
       fail_cause="collation mismatch";

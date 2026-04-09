@@ -8842,6 +8842,21 @@ bool Type_handler_null::Item_const_eq(const Item_const *a,
   return true;
 }
 
+bool Type_handler_longstr::is_supertype(
+  const Type_std_attributes &dst_std_attr,
+  const Type_extra_attributes &dst_extra_attr,
+  const Type_handler *src_th,
+  const Type_std_attributes &src_std_attr,
+  const Type_extra_attributes &src_extra_attr) const
+{
+  if (!dynamic_cast<const Type_handler_longstr*>(src_th) ||
+      dynamic_cast<const Type_handler_blob_common*>(src_th))
+    return false;
+  if (dst_std_attr.collation.collation != src_std_attr.collation.collation)
+    return false;
+  /* See Type_all_attributes::character_octet_length */
+  return dst_std_attr.max_length >= src_std_attr.max_length;
+}
 
 bool Type_handler_real_result::Item_const_eq(const Item_const *a,
                                              const Item_const *b,

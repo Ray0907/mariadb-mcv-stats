@@ -4900,6 +4900,13 @@ public:
   void raise_bad_data_type_for_functor(const Qualified_ident &ident,
                                        const Lex_ident_sys &field=
                                          Lex_ident_sys()) const;
+  /* TODO: remove default implementation */
+  virtual bool is_supertype(const Type_std_attributes &dst_std_attr,
+                            const Type_extra_attributes &dst_extra_attr,
+                            const Type_handler *src_th,
+                            const Type_std_attributes &src_std_attr,
+                            const Type_extra_attributes &src_extra_attr) const
+  { return true; };
 };
 
 
@@ -5195,6 +5202,19 @@ public:
   bool Item_func_mul_fix_length_and_dec(Item_func_mul *) const override;
   bool Item_func_div_fix_length_and_dec(Item_func_div *) const override;
   bool Item_func_mod_fix_length_and_dec(Item_func_mod *) const override;
+  bool is_supertype(const Type_std_attributes &dst_std_attr,
+                    const Type_extra_attributes &dst_extra_attr,
+                    const Type_handler *src_th,
+                    const Type_std_attributes &src_std_attr,
+                    const Type_extra_attributes &src_extra_attr) const override
+  {
+    if (type_handler_for_comparison() != src_th->type_handler_for_comparison())
+      return false;
+    if (dst_std_attr.unsigned_flag && !src_std_attr.unsigned_flag)
+      return false;
+    return dst_std_attr.max_length >= src_std_attr.max_length &&
+      dst_std_attr.decimals >= src_std_attr.decimals;
+  }
 };
 
 
@@ -5491,6 +5511,29 @@ public:
                                     partition_value_print_mode_t)
                                     const override;
   const Vers_type_handler *vers() const override { return &vers_type_trx; }
+  bool is_supertype(const Type_std_attributes &, const Type_extra_attributes &,
+                    const Type_handler *src_th, const Type_std_attributes &,
+                    const Type_extra_attributes &) const override
+  {
+    const Type_handler_general_purpose_int *src_gp=
+      dynamic_cast<const Type_handler_general_purpose_int*>(src_th);
+    if (!src_gp)
+      return false;
+    const Type_limits_int *l1= type_limits_int();
+    const Type_limits_int *l2= src_gp->type_limits_int();
+    if (!is_unsigned() && !src_th->is_unsigned())
+      return l1->min_signed() <= l2->min_signed() &&
+        l1->max_signed() >= l2->max_signed();
+    if (is_unsigned() && src_th->is_unsigned())
+      return l1->max_unsigned() >= l2->max_unsigned();
+    if (!is_unsigned() && src_th->is_unsigned())
+      return (ulonglong) l1->max_signed() >= l2->max_unsigned();
+    /*
+      Unsigned cannot be supertype of signed because it cannot be
+      negative.
+    */
+    return false;
+  };
 };
 
 
@@ -6441,6 +6484,13 @@ public:
                             const override;
   void Item_param_set_param_func(Item_param *param, uchar **pos, ulong len)
                                  const override;
+  bool is_supertype(const Type_std_attributes &, const Type_extra_attributes &,
+                    const Type_handler *src_th, const Type_std_attributes &,
+                    const Type_extra_attributes &) const override
+  {
+    /* TODO: FSP check */
+    return this == src_th;
+  }
 };
 
 
@@ -6606,6 +6656,12 @@ public:
     override;
   void Item_param_set_param_func(Item_param *param,
                                  uchar **pos, ulong len) const override;
+  bool is_supertype(const Type_std_attributes &, const Type_extra_attributes &,
+                    const Type_handler *src_th, const Type_std_attributes &,
+                    const Type_extra_attributes &) const override
+  {
+    return this == src_th;
+  }
 };
 
 class Type_handler_date: public Type_handler_date_common
@@ -6748,6 +6804,13 @@ public:
                                        const override;
   void Item_param_set_param_func(Item_param *param, uchar **pos, ulong len)
                                  const override;
+  bool is_supertype(const Type_std_attributes &, const Type_extra_attributes &,
+                    const Type_handler *src_th, const Type_std_attributes &,
+                    const Type_extra_attributes &) const override
+  {
+    /* TODO: FSP check */
+    return this == src_th;
+  }
 };
 
 
@@ -7136,6 +7199,11 @@ public:
   {
     return true;
   }
+  bool is_supertype(const Type_std_attributes &dst_std_attr,
+                    const Type_extra_attributes &dst_extra_attr,
+                    const Type_handler *src_th,
+                    const Type_std_attributes &src_std_attr,
+                    const Type_extra_attributes &src_extra_attr) const override;
 };
 
 
