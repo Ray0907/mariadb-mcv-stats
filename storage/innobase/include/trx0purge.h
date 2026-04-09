@@ -229,6 +229,15 @@ public:
 					to purge */
 	trx_rseg_t*	rseg;		/*!< Rollback segment for the next undo
 					record to purge */
+
+	/** Coordinator thread's THD during batch processing.
+	The coordinator thread sets this at the start of trx_purge()
+	and clears it at the end. This is being used in
+	purge_node_t::end() to determine whether InnoDB should
+	call innobase_reset_background_thd(). The coordinator
+	skips this call because it manages table cleanup centrally in
+	trx_purge() after all workers complete. */
+       THD* coordinator_thd= nullptr;
 private:
 	uint32_t	page_no;	/*!< Page number for the next undo
 					record to purge, page number of the
@@ -317,7 +326,9 @@ public:
   void resume();
 
   /** Close and reopen all tables in case of a MDL conflict with DDL */
-  dict_table_t *close_and_reopen(table_id_t id, THD *thd, MDL_ticket **mdl);
+  dict_table_t *close_and_reopen(table_id_t id, THD *thd,
+                                 MDL_ticket **mdl,
+                                 TABLE **maria_table);
 private:
   /** Suspend purge during a DDL operation on FULLTEXT INDEX tables */
   void wait_FTS(bool also_sys);
